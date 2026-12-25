@@ -226,11 +226,16 @@ def hardware():
         ["(a) ECP5", "(b) iCE40"],
         ["Combinational cells saved (%)", "Logic cells saved (%)"],
     ):
-        t = registered() if file == "registered" else pd.read_csv(D / "ice.csv")
-        t = t[t.plan.isin(["refined", "joint"])]
+        if file == "registered":
+            raw = registered()
+            added = pd.read_csv(D / "path_device.csv")
+        else:
+            raw = pd.read_csv(D / "ice.csv")
+            added = pd.read_csv(D / "external_device.csv")
+        t = pd.concat([raw[raw.plan.isin(["refined", "joint"])], added])
         r = t.groupby(["key", "style"])[["mhz", "logic"]].median().unstack()
-        u = 100 * (1 - r.logic["sparse"] / r.logic.shared)
-        v = 100 * (r.mhz["sparse"] / r.mhz.shared - 1)
+        u = 100 * (1 - r.logic.path / r.logic.shared)
+        v = 100 * (r.mhz.path / r.mhz.shared - 1)
         ax.axhline(0, c="#8a9aa5", lw=0.75)
         ax.axvline(0, c="#8a9aa5", lw=0.75)
         for mode, mark, col, face, label in [
@@ -249,8 +254,8 @@ def hardware():
                 label=label,
                 alpha=0.88,
             )
-        ax.set_ylim((-44, 44) if file == "registered" else (-52, 68))
-        ax.set_xlim((-51, 83) if file == "registered" else (-3, 34))
+        ax.set_ylim((-49, 46) if file == "registered" else (-33, 52))
+        ax.set_xlim((-48, 85) if file == "registered" else (-3, 38))
         ax.set_xlabel(metric)
         ax.set_title(device, loc="left", fontsize=8.2, fontweight="bold")
         grid(ax)
@@ -260,7 +265,7 @@ def hardware():
 
 
 def deadlines():
-    r = devices()
+    r = pd.concat([devices(), pd.read_csv(D / "path_device.csv")])
     d = r.groupby(["key", "plan", "style"]).mhz.median().unstack([1, 2])
     fig, ax = plt.subplots(figsize=(3.28, 1.83))
     grid(ax)
@@ -268,7 +273,7 @@ def deadlines():
         (("refined", "shared"), "Prefixes", ":", orange),
         (("direct_fixed", "sparse"), "Refactored", "--", navy),
         (("direct_fixed", "tapped"), "Tapped", "-.", purple),
-        (("refined", "sparse"), "Registered", "-", teal),
+        (("lifetime", "path"), "Shortest path", "-", teal),
     ]:
         x = np.sort(d[pair])
         ax.step(
@@ -287,6 +292,45 @@ def deadlines():
     ax.set_xlabel("Target clock frequency (MHz)")
     ax.legend(loc="upper right", handlelength=1.6)
     save(fig, "timing")
+
+
+def basis_costs():
+    counts = pd.read_csv(D / "basis_costs.csv").set_index("key")
+    routes = pd.concat(
+        [pd.read_csv(D / f) for f in ("basis_device.csv", "path_device.csv")]
+    )
+    cells = routes.groupby(["key", "style"]).logic.median().unstack()
+    fig, axes = plt.subplots(
+        1, 2, figsize=(6.9, 2.08), sharey=True, layout="constrained"
+    )
+    for ax, baseline, title in zip(
+        axes, ("stage", "plain"), ("(a) Greedy row basis", "(b) Plain intervals")
+    ):
+        x = 100 * (1 - counts.path / counts[baseline])
+        y = 100 * (1 - cells.path / cells[baseline])
+        ax.axhline(0, color=grey, lw=0.8)
+        ax.plot([0, 70], [0, 70], color=grey, ls="--", lw=0.7)
+        for mode, color, marker, fill in [
+            ("push", navy, "o", navy),
+            ("remove", orange, "s", "none"),
+        ]:
+            mask = x.index[x.index.str.endswith(mode)]
+            ax.scatter(
+                x[mask],
+                y[mask],
+                edgecolor=color,
+                facecolor=fill,
+                s=19,
+                lw=0.9,
+                marker=marker,
+                alpha=0.86,
+            )
+        ax.set(xlim=(-3, 72), ylim=(-60, 72), xticks=range(0, 71, 10))
+        ax.set_title(title, loc="left", fontweight="bold", fontsize=8.2)
+        ax.set_xlabel("XOR operations saved (%)")
+        grid(ax)
+    axes[0].set_ylabel("Combinational cells saved (%)")
+    save(fig, "bases")
 
 
 def wait_curve():
@@ -403,6 +447,7 @@ if __name__ == "__main__":
     arithmetic()
     hardware()
     deadlines()
+    basis_costs()
     tradeoffs()
     wait_curve()
     release_windows()

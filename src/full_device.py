@@ -14,14 +14,18 @@ PLANS = [("late", "sparse"), ("refined", "sparse"), ("refined", "shared")]
 
 
 def evaluate(task):
-    key, plan, style, smoke = task
+    key, plan, style, smoke, target_mhz, ice = task
     seeds = [17] if smoke else [17, 29, 41]
-    audit = check((key, plan, style), tree=True)
-    rows = route((key, plan, style, seeds, smoke, False), tree=True)
+    audit = check((key, plan, style), tree=not ice)
+    rows = route(
+        (key, plan, style, seeds, smoke, ice), tree=not ice, target_mhz=target_mhz
+    )
     assert [x["seed"] for x in rows] == seeds
     for x in rows:
         assert x["bits"] == audit["storage"] and x["outputs"] == audit["checked_ports"]
         x["verified_wires"] = audit["wires"]
+        if target_mhz != 100:
+            x["target_mhz"] = target_mhz
     print(
         key,
         plan,
@@ -35,6 +39,14 @@ def evaluate(task):
 
 
 def device_tasks(experiment, smoke):
+    if experiment == "external":
+        with (RESULTS / "ice.csv").open() as f:
+            keys = sorted({row["key"] for row in csv.DictReader(f)})
+        return [
+            (key, "joint", style)
+            for key in (keys[:2] if smoke else keys)
+            for style in ("stage", "path")
+        ]
     if experiment == "fixed":
         with (RESULTS / "direct.csv").open() as f:
             times = {r["key"]: json.loads(r["times"]) for r in csv.DictReader(f)}
@@ -66,8 +78,19 @@ def device_tasks(experiment, smoke):
         ],
         "balanced": [("lifetime", "balanced")],
         "tapped": [("direct_fixed", "tapped")],
+        "timing": [
+            ("lifetime", style) for style in ("shared", "sparse", "balanced", "path")
+        ],
+        "basis": [("lifetime", style) for style in ("stage", "plain")],
+        "path": [("lifetime", "path")],
     }
     if smoke:
+        if experiment in ("timing", "basis", "path"):
+            return [
+                (k, plan, style)
+                for k in ("wstate_n27_remove", "adder_n10_push", "qft_n4_push")
+                for plan, style in plans[experiment]
+            ]
         samples = {
             "final": [
                 ("hhl_n7_push", "refined", "sparse"),
@@ -114,19 +137,29 @@ def main():
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--jobs", type=int, default=3)
     modes = parser.add_mutually_exclusive_group()
-    for name in ("direct", "lifetime", "balanced", "fixed", "tapped"):
+    for name in (
+        "direct",
+        "lifetime",
+        "balanced",
+        "fixed",
+        "tapped",
+        "timing",
+        "basis",
+        "path",
+        "external",
+    ):
         modes.add_argument(
             "--" + name, action="store_const", const=name, dest="experiment"
         )
     parser.set_defaults(experiment="final")
     args = parser.parse_args()
     tasks = device_tasks(args.experiment, args.smoke)
+    target_mhz = 250 if args.experiment == "timing" else 100
+    jobs = [
+        (*task, args.smoke, target_mhz, args.experiment == "external") for task in tasks
+    ]
     with ThreadPoolExecutor(args.jobs) as pool:
-        records = [
-            row
-            for group in pool.map(evaluate, [(*task, args.smoke) for task in tasks])
-            for row in group
-        ]
+        records = [row for group in pool.map(evaluate, jobs) for row in group]
     if not args.smoke:
         target = RESULTS / (args.experiment + "_device.csv")
         with target.with_suffix(".tmp").open("w", newline="") as f:

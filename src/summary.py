@@ -70,6 +70,130 @@ def devices():
     return rows
 
 
+def timing_comparison(rows):
+    """Pair the rerouted designs with the same circuits at the original target."""
+    rerouted = pd.read_csv(RESULTS / "timing_device.csv")
+    path = pd.read_csv(RESULTS / "path_device.csv")
+    original = pd.concat([rows[rows.plan == "refined"], path], ignore_index=True)
+    assert (rerouted.target_mhz == 250).all() and (rerouted.plan == "lifetime").all()
+    index = ["key", "style", "seed"]
+    metrics = ["bits", "ff", "logic", "inputs", "outputs", "verified_wires"]
+    previous = original.set_index(index, verify_integrity=True).sort_index()
+    current = rerouted.set_index(index, verify_integrity=True).sort_index()
+    pd.testing.assert_frame_equal(
+        previous[metrics], current[metrics], check_dtype=False
+    )
+    print(
+        "Clock estimates changed at 250 MHz", int((previous.mhz != current.mhz).sum())
+    )
+    for name, frame in [("100 MHz", previous), ("250 MHz", current)]:
+        paired = frame.groupby(["key", "style"])
+        resources = paired[["ff", "logic"]].median().unstack()
+        print("Placement target", name)
+        for rule, estimate in [
+            ("all seeds", paired.mhz.min()),
+            ("median", paired.mhz.median()),
+        ]:
+            meets = estimate.unstack() >= 250
+            print(rule, meets.sum().to_dict())
+            for method in ("sparse", "path"):
+                common = meets["shared"] & meets[method]
+                print("Both prefix and", method, int(common.sum()))
+                print(
+                    resources.loc[common]
+                    .sum()
+                    .unstack()[["shared", method]]
+                    .to_string()
+                )
+
+
+def basis_comparison(rows):
+    """Compare five realizations of the same sequence of minimum widths."""
+    extra = pd.concat(
+        [
+            pd.read_csv(RESULTS / name)
+            for name in ("basis_device.csv", "path_device.csv")
+        ]
+    )
+    assert set(extra["style"]) == {"plain", "stage", "path"}
+    assert (extra.plan == "lifetime").all()
+    fixed = rows[(rows.plan == "refined") & (rows["style"] != "shared")]
+    all_rows = pd.concat([fixed, extra], ignore_index=True)
+    by_design = all_rows.groupby(["key", "style"])
+    assert len(by_design) == 74 * 5
+    assert all(sorted(seeds) == [17, 29, 41] for seeds in by_design.seed.apply(list))
+    assert (
+        (all_rows.groupby("key")[["bits", "inputs", "outputs"]].nunique() == 1)
+        .all()
+        .all()
+    )
+    medians = by_design[["bits", "ff", "logic", "mhz", "outputs"]].median()
+    print(
+        medians.groupby("style").agg(
+            {"bits": "sum", "ff": "sum", "logic": "sum", "mhz": "median"}
+        )
+    )
+    for name in ("stage", "plain", "sparse"):
+        delta = medians.xs(name, level="style") - medians.xs("path", level="style")
+        print(name, "versus path, paired changes in logic cells")
+        print(
+            "Lower, same, higher with path:",
+            (delta.logic > 0).sum(),
+            (delta.logic == 0).sum(),
+            (delta.logic < 0).sum(),
+        )
+    print(
+        "Additional port checks",
+        int(extra.groupby(["key", "style"]).outputs.first().sum()),
+    )
+    costs = pd.read_csv(RESULTS / "basis_costs.csv").set_index("key")
+    expected = medians.xs("path", level="style").bits
+    assert (costs.bits.sort_index() == expected.sort_index()).all()
+    assert (costs.path <= costs.best_fixed).all()
+    print(
+        costs.sum().to_dict(),
+        "strict reductions",
+        (costs.path < costs.best_fixed).sum(),
+    )
+
+
+def mapping_cost():
+    """Compare one preselected circuit with selecting by mapped area per pattern."""
+    rows = pd.read_csv(RESULTS / "mapping_time.csv")
+    assert rows.seed.eq(17).all() and rows.groupby("key").order.nunique().eq(5).all()
+    cells = rows.pivot(index="key", columns="style", values="logic")
+    assert cells.shape == (74, 5) and not cells.isna().any().any()
+    best = cells.drop(columns="path").min(axis=1)
+    print("Four mapped choices, shortest path:", best.sum(), cells.path.sum())
+    diff = best - cells.path
+    print(
+        "Lower, same, higher with path:",
+        (diff > 0).sum(),
+        (diff == 0).sum(),
+        (diff < 0).sum(),
+    )
+    print(rows.groupby("style")[["generate_s", "map_s"]].sum())
+    baseline = rows[rows["style"] != "path"].groupby("key").map_s.sum()
+    path = rows[rows["style"] == "path"].set_index("key")
+    total = path.generate_s + path.map_s
+    print("Mapping four, generating and mapping one (s):", baseline.sum(), total.sum())
+    print("Paired median ratio:", (total / baseline).median())
+
+
+def external_comparison():
+    old = pd.read_csv(RESULTS / "ice.csv")
+    new = pd.read_csv(RESULTS / "external_device.csv")
+    assert set(old.key) == set(new.key) and len(new) == 21 * 2 * 3
+    paired = pd.concat([old[old.plan == "joint"], new]).groupby(["key", "style"])
+    assert (paired.size() == 3).all()
+    print(
+        paired[["logic", "mhz"]]
+        .median()
+        .groupby("style")
+        .agg({"logic": "sum", "mhz": "median"})
+    )
+
+
 def released():
     rows = pd.read_csv(RESULTS / "released.csv")
     rows["best"] = rows[["native", "latest", "outcomes", "partial"]].min(axis=1)
@@ -87,13 +211,18 @@ def released():
 
 
 if __name__ == "__main__":
-    medians = devices().groupby(["plan", "style", "key"]).median()
+    designs = devices()
+    medians = designs.groupby(["plan", "style", "key"]).median()
     print(
         medians.groupby(["plan", "style"]).agg(
             {"bits": "sum", "ff": "sum", "logic": "sum", "mhz": "median"}
         )
     )
     print("Verified port functions", int(medians.outputs.sum()))
+    timing_comparison(designs)
+    basis_comparison(designs)
+    mapping_cost()
+    external_comparison()
     df = released()
     cols = [
         "native",

@@ -71,8 +71,8 @@ def placement(key, plan, trial=False):
     return p.trace(times), expected
 
 
-def route(task, *, tree=False):
-    key, plan, style, seeds, trial, ice = task
+def route(task, *, tree=False, target_mhz=100):
+    key, plan, style, _, trial, ice = task
     device = "ice40" if ice else "ecp5"
     dest = (
         ROOT
@@ -81,6 +81,8 @@ def route(task, *, tree=False):
     )
     if tree:
         dest = dest / "tree"
+    if target_mhz != 100:
+        dest = dest / f"{target_mhz}MHz"
     dest.mkdir(parents=True, exist_ok=True)
     stem = key + "_" + plan + "_" + style
     record = dest / (stem + ".json")
@@ -88,8 +90,18 @@ def route(task, *, tree=False):
         return json.loads(record.read_text())
     tr, expected = placement(key, plan, trial)
     verilog, bits = emit(tr, style, tree=tree, direct=plan.startswith("direct"))
-    if style in ("sparse", "balanced", "back", "tapped"):
+    if style in ("sparse", "balanced", "back", "tapped", "plain", "stage", "path"):
         assert bits == expected
+    rows = map_verilog(task, tr, verilog, bits, target_mhz)
+    record.with_suffix(".tmp").write_text(json.dumps(rows))
+    record.with_suffix(".tmp").replace(record)
+    return rows
+
+
+def map_verilog(task, tr, verilog, bits, target_mhz):
+    """Run synthesis and routing on one design without consulting saved results."""
+    key, plan, style, seeds, trial, ice = task
+    device = "ice40" if ice else "ecp5"
     rows = []
     with tempfile.TemporaryDirectory(prefix="pipeline_") as scratch:
         work = Path(scratch)
@@ -120,7 +132,7 @@ def route(task, *, tree=False):
                     "yowasp-nextpnr-" + device,
                     *flags,
                     "--freq",
-                    "100",
+                    str(target_mhz),
                     "--timing-allow-fail",
                     "--json",
                     "impl.json",
@@ -134,6 +146,9 @@ def route(task, *, tree=False):
                 work,
             )
             d = json.loads((work / "report.json").read_text())
+            assert all(
+                np.isclose(v["constraint"], target_mhz) for v in d["fmax"].values()
+            )
             utilization = {
                 k: v["used"] for k, v in d["utilization"].items() if v["used"]
             }
@@ -153,8 +168,6 @@ def route(task, *, tree=False):
                     mhz=min(v["achieved"] for v in d["fmax"].values()),
                 )
             )
-    record.with_suffix(".tmp").write_text(json.dumps(rows))
-    record.with_suffix(".tmp").replace(record)
     return rows
 
 

@@ -1,6 +1,6 @@
 # Scheduling Adaptive Quantum Measurements for Minimum Classical Controller Storage
 
-This repository contains the schedule optimizer, interval circuit generator and numerical results for spatial measurement controllers. The storage objective sums the widths of internal register banks. Under registered reads we minimize the total qubit waiting time and then the longest individual wait at minimum storage. Direct feedthrough lets the read logic use current outcomes. Device results come from synthesis, placement, routing and static timing analysis.
+This repository contains the schedule optimizer, circuit generators and numerical results for spatial measurement controllers. The storage objective sums the widths of internal register banks. Under registered reads we minimize the total qubit waiting time and then the longest individual wait at minimum storage. A shortest path through candidate bases minimizes the cost of updates and reads within those choices. Direct feedthrough lets the read logic use current outcomes. Device results come from synthesis, placement, routing and static timing analysis.
 
 ## Inspect the recorded experiments
 
@@ -39,6 +39,12 @@ python src/route.py --ice --smoke
 python src/verify_pipeline.py --smoke
 python src/full_device.py --smoke --jobs 2
 python src/full_device.py --tapped --smoke --jobs 2
+python src/full_device.py --timing --smoke --jobs 2
+python src/full_device.py --basis --smoke --jobs 2
+python src/check_bases.py --smoke
+python src/full_device.py --path --smoke --jobs 2
+python src/full_device.py --external --smoke --jobs 2
+python src/mapping_time.py --smoke --jobs 2
 ~~~
 
 The first placement run can take extra time to initialize the circuit tools. The scheduling library of Ruh and Devitt is called in its time-optimal path mode. Both reference front ends use the same measurement domains.
@@ -83,6 +89,12 @@ python src/full_device.py --balanced --jobs 3
 python src/full_device.py --direct --jobs 3
 python src/full_device.py --fixed --jobs 3
 python src/full_device.py --tapped --jobs 3
+python src/full_device.py --timing --jobs 3
+python src/full_device.py --basis --jobs 3
+python src/check_bases.py
+python src/full_device.py --path --jobs 3
+python src/full_device.py --external --jobs 3
+python src/mapping_time.py --jobs 4
 python src/summary.py
 python src/plot.py
 python src/tables.py
@@ -100,3 +112,8 @@ python src/tables.py
 - direct.csv and direct_checks.csv cover the feedthrough optimization and exhaustive four-vertex checks. released.csv reports 216 release-constrained schedules, four baselines and their storage values.
 - final_device.csv records the latest and total-wait-optimal schedules. For the 12 changed schedules, lifetime_device.csv supplies the final registered rows. balanced_device.csv contains the basis search with a fan-in penalty.
 - direct_device.csv contains the latest and optimized feedthrough placements. fixed_device.csv adds the 14 cases where the final registered times differ from those in direct_device.csv. tapped_device.csv implements direct reads on the original accumulator updates. The summary merges only matching schedules and checks three seeds per design. The nine implementations on all 74 patterns yield 1,998 routes.
+- timing_device.csv contains 888 additional routes of the registered prefix, sparse, balanced and shortest-path implementations at a 250 MHz placement target. The summary pairs each design with its original 100 MHz run, verifies the resource counts and reports the resources of controllers meeting the same clock constraint.
+- basis_device.csv compares two more minimum-state realizations at the same final measurement times. The stage basis greedily minimizes the sum of update input counts among independent partial requests, given the preceding basis. The plain interval realization takes the better elimination direction by operation count before any changes of basis. These 148 designs add 444 routes at 100 MHz.
+- basis_costs.csv gives the operation counts for each implementation, the best of seven fixed constructions and the shortest path through the stage bases. Each edge prices the update from the previous basis and all reads at that stage. The check enumerates all distinct ordered basis sequences when there are at most 4,096 possibilities.
+- path_device.csv gives the 222 shortest-path routes on the full ECP5 set at 100 MHz. Together with the nine initial variants and the two basis controls, this gives 12 designs per pattern. external_device.csv adds 126 routes for the greedy and shortest-path circuits on the 21 iCE40 patterns at the first storage optimum.
+- mapping_time.csv records a separate run for each of the five minimum-width circuits on every final schedule. Each worker generates and maps the five circuits in a reproducibly shuffled order, bypassing saved mapping results. The target is 100 MHz with routing seed 17. The script checks the counts and frequency against the corresponding original run. The summary compares the aggregate elapsed time of generating and mapping the shortest-path circuit with the mapping time alone for four alternatives. Timings depend on the machine and the number of workers.

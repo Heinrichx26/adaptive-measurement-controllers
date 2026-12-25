@@ -33,4 +33,10 @@ __pycache__/
 !/results/balanced_device.csv
 !/results/fixed_device.csv
 !/results/tapped_device.csv
+!/results/timing_device.csv
+!/results/basis_device.csv
+!/results/path_device.csv
+!/results/basis_costs.csv
+!/results/mapping_time.csv
+!/results/external_device.csv
 !/results/released.csv

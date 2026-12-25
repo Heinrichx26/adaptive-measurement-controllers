@@ -1,12 +1,25 @@
 """Emit fully spatial controllers. One common register shell per port."""
 
 from balance import compile_balanced
+from basis_path import minimum_path
 from factor import backward, compile_trace
 from linear import leading, positions, verify
 from references import pending, raw
+from stage_basis import emit_bases, stage_bases
 
 
 def assignments(t, style):
+    if style == "stage":
+        yield from emit_bases(t, stage_bases(t))
+        return
+    if style == "path":
+        bases, expected = minimum_path(t)
+        operations = 0
+        for name, terms in emit_bases(t, bases):
+            operations += len(terms) - 1
+            yield name, terms
+        assert operations == expected
+        return
     if style == "shared":
         previous = {}
         for s, mask in enumerate(t.prefix):
@@ -31,6 +44,7 @@ def assignments(t, style):
         "partial": pending,
         "balanced": compile_balanced,
         "sparse": compile_trace,
+        "plain": lambda tr: compile_trace(tr, simplify=False),
         "back": lambda tr: backward(tr.inputs, tr.outputs, tr.rows),
     }[style](t)
     verify(t, factors)

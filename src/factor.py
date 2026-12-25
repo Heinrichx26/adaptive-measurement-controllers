@@ -58,6 +58,8 @@ def sweep(tr, factors, passes=8):
     return factors
 
 
-def compile_trace(tr):
+def compile_trace(tr, *, simplify=True):
     options = [backward(tr.inputs, tr.outputs, tr.rows), forward(tr)]
-    return min((sweep(tr, x) for x in options), key=incidence)
+    if simplify:
+        options = [sweep(tr, x) for x in options]
+    return min(options, key=incidence)
