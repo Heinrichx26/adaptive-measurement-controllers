@@ -20,3 +20,4 @@ __pycache__/
 !/results/ice.csv
 !/results/pipeline.csv
 !/results/upstream.csv
+!/results/tradeoffs.csv

@@ -24,6 +24,7 @@ python src/evaluate.py --smoke --jobs 2
 python src/frontends.py --smoke
 python src/residence.py --smoke
 python src/check_residence.py --smoke
+python src/tradeoff.py --smoke
 python src/arithmetic.py --smoke
 python src/route.py --smoke
 python src/route.py --ice --smoke
@@ -44,6 +45,7 @@ python src/crosscheck.py
 python src/frontends.py
 python src/residence.py
 python src/check_residence.py
+python src/tradeoff.py
 python src/arithmetic.py
 python src/route.py --jobs 3
 python src/route.py --ice --jobs 3
@@ -57,5 +59,6 @@ python src/tables.py
 - `certified.csv` gives six placements per pattern, their internal bits, operation counts, peak demands and lower bounds. The companion directory stores all placement vectors.
 - `diagnostic.csv` gives the latest-schedule marginal tests. `exhaustive.csv` records the four-vertex enumeration. `upstream.csv` gives the two upstream schedules and the live-qubit comparison.
 - `residence.csv` reports waiting time before and after refinement, its bound and the optimum with unrestricted classical storage. `residence_checks.csv` gives the independent live-set verification and enumerated cases.
+- `tradeoffs.csv` gives the schedule at each vertex of the lower convex envelope of storage and waiting time for each pattern. Rows are ordered by increasing register count. The optimizer checks each supporting line with integer bounds and enumerates small instances. The second plot in the supplement figure sums changes at a common price across patterns.
 - `adders.csv` records the five library constructions at each width. Comparisons use the same circuit within each row.
 - `mapping.csv` and `ice.csv` give the device estimates by design and seed. The iCE40 count combines logic and registers. `pipeline.csv` gives the number of checked functions in each clocked netlist. Each record in the two device files identifies one routing run.

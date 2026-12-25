@@ -64,11 +64,12 @@ class Residence:
         )
         self.cuts.append((g, rhs))
 
-    def bound(self, duals):
+    def bound(self, duals, *, objective=None):
         den = 10**8
         weights = [max(0, round(-v * den)) for v in duals]
-        b = self.constant * den
-        c = [int(z) * den for z in self.coef]
+        offset, costs = (self.constant, self.coef) if objective is None else objective
+        b = offset * den
+        c = [int(z) * den for z in costs]
         for idx, (i, j) in enumerate(self.edges):
             w = weights[idx]
             c[i] += w

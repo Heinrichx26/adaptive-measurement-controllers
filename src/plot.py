@@ -1,6 +1,7 @@
 """Build publication graphics directly from the archived results."""
 
 import json
+from fractions import Fraction
 from pathlib import Path
 
 import matplotlib as mpl
@@ -286,6 +287,52 @@ def deadlines():
     save(fig, "timing")
 
 
+def tradeoffs():
+    data = pd.read_csv(D / "tradeoffs.csv")
+    instance = data[(data.name == "multiplier_n15") & (data["mode"] == "push")]
+    transitions = {}
+    groups = data.groupby(["name", "mode"])
+    for _, run in groups:
+        for bits, saved in zip(run.bits.diff().iloc[1:], -run.wait.diff().iloc[1:]):
+            price = Fraction(int(saved), int(bits))
+            change = transitions.setdefault(price, np.zeros(2, dtype=int))
+            change += [int(bits), int(saved)]
+    changes = [transitions[key] for key in sorted(transitions, reverse=True)]
+    curve = np.cumsum([[0, 0], *changes], axis=0)
+    assert curve[-1, 0] == (groups.last().bits - groups.first().bits).sum()
+    assert curve[-1, 1] == (groups.first().wait - groups.last().wait).sum()
+    fig, axes = plt.subplots(1, 2, figsize=(6.82, 2.04), layout="constrained")
+    left, right = axes
+    for axis in axes:
+        grid(axis)
+        axis.tick_params(length=2.7)
+    left.plot(instance.bits, instance.wait, "o-", ms=3.7, color=navy, lw=1.2)
+    left.set_xticks([415, 419, 423, 427, 432])
+    left.set_yticks([300, 315, 330, 345, 360])
+    left.set_title("(a) 15-qubit multiplier", loc="left", fontsize=8.5)
+    left.set_xlabel("Internal register bits")
+    left.set_ylabel("Waiting time (qubit-rounds)")
+    right.plot(*curve.T, "o-", ms=2.85, color=teal, lw=1.2)
+    at_one = np.sum(
+        [change for price, change in transitions.items() if price > 1], axis=0
+    )
+    right.scatter(*at_one, color=orange, s=24, zorder=3)
+    right.annotate(
+        f"{at_one[0]} bits, {at_one[1]} saved",
+        at_one,
+        xytext=(10, -28),
+        textcoords="offset points",
+        fontsize=7.4,
+        arrowprops=dict(arrowstyle="-", color=orange, lw=0.8),
+    )
+    right.set_xticks([0, 80, 160, 240, 320])
+    right.set_yticks([0, 200, 400, 600, 800])
+    right.set_title("(b) All 74 patterns", loc="left", fontsize=8.5)
+    right.set_xlabel("Additional register bits")
+    right.set_ylabel("Qubit-rounds saved")
+    save(fig, "tradeoffs")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True, parents=True)
     profile()
@@ -293,3 +340,4 @@ if __name__ == "__main__":
     arithmetic()
     hardware()
     deadlines()
+    tradeoffs()
