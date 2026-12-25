@@ -5,20 +5,17 @@ import csv
 import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache
+from collections import Counter
+from graphlib import TopologicalSorter
 from pathlib import Path
 
-import numpy as np
-
 from benchmarks import ROOT
-from linear import positions, read
-from patterns import CACHE
-from retime import Program
-from route import PLANS, run
+from linear import positions
+from route import PLANS, placement, run
 from rtl import emit
 
 
-def verify(module, trace):
+def verify(module, trace, direct=False):
     # Each bit position represents one (data input, number of registers) pair.
     ports = module["ports"]
     n = len(trace.inputs)
@@ -37,38 +34,44 @@ def verify(module, trace):
         else:
             raise ValueError(cell["type"])
 
-    @cache
-    def response(wire):
+    response = inputs.copy()
+    uses = Counter(wire for args in edges.values() for wire in args)
+    uses.update(ports["y"]["bits"])
+    for wire in TopologicalSorter(edges).static_order():
         if wire in inputs:
-            return inputs[wire]
+            continue
         args = edges[wire]
         if len(args) == 1:
-            return response(args[0]) << n
-        return response(args[0]) ^ response(args[1])
+            response[wire] = response[args[0]] << n
+        else:
+            response[wire] = response[args[0]] ^ response[args[1]]
+        for arg in args:
+            uses[arg] -= 1
+            if not uses[arg]:
+                del response[arg]
 
     for j, (wire, row) in enumerate(zip(ports["y"]["bits"], trace.rows, strict=True)):
-        # Launch register, stages s through d inclusive, and capture register.
+        # Launch and capture. Feedthrough omits the last internal register.
         expected = sum(
-            1 << (i + n * (3 + trace.outputs[j] - trace.inputs[i]))
+            1 << (i + n * (3 - int(direct) + trace.outputs[j] - trace.inputs[i]))
             for i in positions(row)
         )
-        assert response(wire) == expected, f"Wrong response at output {j}"
+        assert response[wire] == expected, f"Wrong response at output {j}"
     return len(edges)
 
 
-def check(item):
+def check(item, *, tree=False):
     key, plan, style = item
-    program = Program(*read(CACHE / (key + ".json")))
-    record = json.loads((ROOT / "results" / "certified" / (key + ".json")).read_text())
-    tr = program.trace(np.array(record["times"][plan]))
-    verilog, bits = emit(tr, style)
+    tr, _ = placement(key, plan)
+    direct = plan.startswith("direct")
+    verilog, bits = emit(tr, style, tree=tree, direct=direct)
     with tempfile.TemporaryDirectory(prefix="pipeline_verify_") as scratch:
         work = Path(scratch)
         (work / "controller.v").write_text(verilog)
         script = "read_verilog controller.v; hierarchy -top top; proc; opt; check -assert; write_json cells.json"
         run(["yowasp-yosys", "-q", "-p", script], work)
         module = json.loads((work / "cells.json").read_text())["modules"]["top"]
-        wires = verify(module, tr)
+        wires = verify(module, tr, direct)
     return dict(
         key=key,
         plan=plan,

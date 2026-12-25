@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from summary import devices, registered, released
+
 ROOT = Path(__file__).resolve().parents[1]
 D = ROOT / "results"
 OUT = ROOT / "article/figures"
@@ -220,12 +222,12 @@ def hardware():
     fig.subplots_adjust(wspace=0.31)
     for ax, file, device, metric in zip(
         axes,
-        ["mapping", "ice"],
+        ["registered", "ice"],
         ["(a) ECP5", "(b) iCE40"],
         ["Combinational cells saved (%)", "Logic cells saved (%)"],
     ):
-        t = pd.read_csv(D / (file + ".csv"))
-        t = t[t.plan == "joint"]
+        t = registered() if file == "registered" else pd.read_csv(D / "ice.csv")
+        t = t[t.plan.isin(["refined", "joint"])]
         r = t.groupby(["key", "style"])[["mhz", "logic"]].median().unstack()
         u = 100 * (1 - r.logic["sparse"] / r.logic.shared)
         v = 100 * (r.mhz["sparse"] / r.mhz.shared - 1)
@@ -247,9 +249,8 @@ def hardware():
                 label=label,
                 alpha=0.88,
             )
-        ax.set_ylim(-52, 68)
-        ax.set_yticks([-40, -20, 0, 20, 40, 60])
-        ax.set_xlim((-21, 72) if file == "mapping" else (-3, 34))
+        ax.set_ylim((-44, 44) if file == "registered" else (-52, 68))
+        ax.set_xlim((-51, 83) if file == "registered" else (-3, 34))
         ax.set_xlabel(metric)
         ax.set_title(device, loc="left", fontsize=8.2, fontweight="bold")
         grid(ax)
@@ -259,18 +260,19 @@ def hardware():
 
 
 def deadlines():
-    r = pd.read_csv(D / "mapping.csv")
+    r = devices()
     d = r.groupby(["key", "plan", "style"]).mhz.median().unstack([1, 2])
     fig, ax = plt.subplots(figsize=(3.28, 1.83))
     grid(ax)
     for pair, label, ls, col in [
-        (("raw", "raw"), "Outcomes", ":", grey),
-        (("joint", "shared"), "Prefixes", "--", orange),
-        (("joint", "sparse"), "Sparse", "-", teal),
+        (("refined", "shared"), "Prefixes", ":", orange),
+        (("direct_fixed", "sparse"), "Refactored", "--", navy),
+        (("direct_fixed", "tapped"), "Tapped", "-.", purple),
+        (("refined", "sparse"), "Registered", "-", teal),
     ]:
         x = np.sort(d[pair])
         ax.step(
-            np.r_[100, x, 460],
+            np.r_[100, x, x.max() + 1],
             np.r_[len(x), np.arange(len(x) - 1, -1, -1), 0],
             where="post",
             ls=ls,
@@ -278,13 +280,74 @@ def deadlines():
             lw=1.38,
             label=label,
         )
-    ax.set_xticks([100, 175, 250, 325, 400])
-    ax.set_yticks([0, 10, 20, 30])
-    ax.set_xlim(100, 460)
+    ax.set_xticks([100, 250, 400, 550, 700, 850, 1000])
+    ax.set_yticks([0, 20, 40, 60, 74])
+    ax.set_xlim(100, 1000)
     ax.set_ylabel("Designs meeting target")
     ax.set_xlabel("Target clock frequency (MHz)")
     ax.legend(loc="upper right", handlelength=1.6)
     save(fig, "timing")
+
+
+def wait_curve():
+    data = pd.read_csv(D / "wait_curve.csv")
+    curve = data[data.key == "hhl_n7_remove"].sort_values("limit")
+    assert (curve.wait == curve.lower).all()
+    assert (curve.limit.diff().dropna() == 1).all()
+    fig, axes = plt.subplots(1, 2, figsize=(6.86, 1.95), layout="constrained")
+    for ax in axes:
+        grid(ax)
+    left, right = axes
+    left.set_title("(a) Waiting time", loc="left", weight="bold", fontsize=8.3)
+    left.plot(curve.limit, curve.wait, color=navy, lw=1.3, marker="o", ms=2.4)
+    left.set_ylabel("Minimum qubit-rounds")
+    left.set_xlabel("Maximum wait (rounds)")
+    left.set_xticks([57, 64, 71, 78, 85, 92, 99])
+    left.set_yticks([1100, 1300, 1500, 1700])
+    right.set_title(
+        "(b) Cost of one less round", loc="left", weight="bold", fontsize=8.3
+    )
+    right.bar(curve.limit.iloc[:-1], -np.diff(curve.wait), width=0.88, color=teal)
+    right.set_ylabel("Extra qubit-rounds")
+    right.set_xlabel("New maximum wait (rounds)")
+    right.set_xticks([57, 64, 71, 78, 85, 92, 98])
+    right.set_yticks([0, 12, 24, 36, 48])
+    save(fig, "waiting")
+
+
+def release_windows():
+    data = released()
+    fig, (left, right) = plt.subplots(1, 2, figsize=(6.94, 2.12))
+    fig.subplots_adjust(wspace=0.32)
+    for ax, compiler, title in [
+        (left, "oneq", "(a) OneQ"),
+        (right, "oneadapt", "(b) OneAdapt"),
+    ]:
+        for family, color, label, style in [
+            ("qft", navy, "Fourier", "-"),
+            ("rca", orange, "Adder", "--"),
+            ("qaoa", teal, "Alternating", "-."),
+            ("vqe", purple, "Variational", ":"),
+        ]:
+            y = data.loc[(data.compiler == compiler) & (data.family == family), "gain"]
+            assert len(y) == 27
+            ax.plot(
+                np.arange(1, 28),
+                sorted(y, reverse=True),
+                color=color,
+                ls=style,
+                lw=1.45,
+                label=label,
+            )
+        ax.set_title(title, loc="left", weight="bold", fontsize=8.5)
+        ax.set_xlabel("Configuration rank within family")
+        ax.set_xticks([1, 5, 10, 15, 20, 25, 27])
+        ax.set_ylim(-1, 30)
+        ax.set_xlim(0.6, 27.4)
+        grid(ax)
+    left.set_ylabel("Storage saved (%)")
+    right.legend(loc="upper right")
+    save(fig, "windows")
 
 
 def tradeoffs():
@@ -341,3 +404,5 @@ if __name__ == "__main__":
     hardware()
     deadlines()
     tradeoffs()
+    wait_curve()
+    release_windows()

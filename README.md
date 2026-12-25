@@ -1,6 +1,6 @@
 # Scheduling Adaptive Quantum Measurements for Minimum Classical Controller Storage
 
-This repository contains the schedule optimizer, interval circuit generator, and numerical results. It targets fully spatial controllers whose outcomes pass through registers before being read. The storage objective counts the sum of internal register widths. A separate optimization minimizes the number of qubits carried between rounds at the minimum classical storage cost. Device measurements in the results are estimates from synthesis, placement, routing and static timing analysis.
+This repository contains the schedule optimizer, interval circuit generator and numerical results for spatial measurement controllers. The storage objective sums the widths of internal register banks. Under registered reads we minimize the total qubit waiting time and then the longest individual wait at minimum storage. Direct feedthrough lets the read logic use current outcomes. Device results come from synthesis, placement, routing and static timing analysis.
 
 ## Inspect the recorded experiments
 
@@ -8,6 +8,7 @@ Use Python 3.11 in an activated virtual environment. Run commands at the reposit
 
 ~~~sh
 python -m pip install -r requirements.txt
+python src/summary.py
 python src/plot.py
 python src/tables.py
 ~~~
@@ -16,26 +17,48 @@ The public [QASMBench](https://github.com/pnnl/QASMBench) sources are identified
 
 ## Small run
 
+Run these checks in the published tree. Some checks use the included full schedules. The benchmark command retrieves the public assembly inputs for regenerating resource graphs. Run the full benchmark download before the waiting-time checks, which use programs outside the small benchmark subset.
+
 ~~~sh
 python src/benchmarks.py --smoke
 python src/patterns.py --smoke
 python src/crosscheck.py --smoke
 python src/evaluate.py --smoke --jobs 2
+python src/benchmarks.py
 python src/frontends.py --smoke
 python src/residence.py --smoke
 python src/check_residence.py --smoke
 python src/tradeoff.py --smoke
 python src/arithmetic.py --smoke
+python src/lifetime.py --smoke --jobs 2
+python src/wait_curve.py --smoke --jobs 2
+python src/feedthrough.py --smoke --jobs 2
+python src/released.py --smoke --jobs 2
 python src/route.py --smoke
 python src/route.py --ice --smoke
 python src/verify_pipeline.py --smoke
+python src/full_device.py --smoke --jobs 2
+python src/full_device.py --tapped --smoke --jobs 2
 ~~~
 
 The first placement run can take extra time to initialize the circuit tools. The scheduling library of Ruh and Devitt is called in its time-optimal path mode. Both reference front ends use the same measurement domains.
 
+## Photonic compiler inputs
+
+The 72 JSON files in data/compiled contain the typed edges, release times and three schedules for each generated input. The optimizer builds one parity per target and incoming dependency type, fixes the sinks and bounds each wait from release by the original maximum. These records suffice to run the comparison on any supported platform.
+
+To regenerate the inputs on Windows, use the authors' [distributed compiler artifact](https://github.com/qfcwj/DC-MBQC/tree/b2f798f6a91711efb661eff594579362e3029a79). The first command checks the archive digest and extracts the Python modules and the included METIS library locally. The artifact supplies the OneQ and OneAdapt implementations. Each uses a single processor and two distributed scheduling policies. The trial writes to data/compiled_trial. Full collection reuses existing data/compiled records, so choose a fresh working copy without these files for regeneration.
+
+~~~sh
+python src/compiler_traces.py --fetch --smoke
+python src/released.py --smoke
+python src/compiler_traces.py
+python src/released.py --jobs 3
+~~~
+
 ## Full experiments
 
-A fresh run can use a separate working copy containing `src`, the manifest and the dependency list. The programs reuse existing pattern files and completed scheduling and routing records. For a full rerun from the published tree, move the cached `data/patterns`, `results/certified` and `results/residence` directories outside the working copy first. Rerunning the hardware flows also reuses any local `results/synthesis` and `results/ice40` directories. Keep a separate copy of the archived results when comparing timings.
+A fresh run uses `src`, `data/qasm/manifest.csv`, `data/compiled` and the dependency list. The programs reuse the compiled patterns in `data/patterns` and cached computations in `results/certified`, `results/residence`, `results/lifetime`, `results/synthesis` and `results/ice40`. For a fresh run from the published tree, start with an empty `results` directory and regenerate `data/patterns`. Keep the archived outputs in a separate copy for comparison.
 
 ~~~sh
 python src/benchmarks.py
@@ -45,11 +68,22 @@ python src/crosscheck.py
 python src/frontends.py
 python src/residence.py
 python src/check_residence.py
+python src/lifetime.py --jobs 3
+python src/wait_curve.py --jobs 3
+python src/feedthrough.py --jobs 3
+python src/released.py --jobs 3
 python src/tradeoff.py
 python src/arithmetic.py
 python src/route.py --jobs 3
 python src/route.py --ice --jobs 3
 python src/verify_pipeline.py
+python src/full_device.py --jobs 3
+python src/full_device.py --lifetime --jobs 3
+python src/full_device.py --balanced --jobs 3
+python src/full_device.py --direct --jobs 3
+python src/full_device.py --fixed --jobs 3
+python src/full_device.py --tapped --jobs 3
+python src/summary.py
 python src/plot.py
 python src/tables.py
 ~~~
@@ -62,3 +96,7 @@ python src/tables.py
 - `tradeoffs.csv` gives the schedule at each vertex of the lower convex envelope of storage and waiting time for each pattern. Rows are ordered by increasing register count. The optimizer checks each supporting line with integer bounds and enumerates small instances. The second plot in the supplement figure sums changes at a common price across patterns.
 - `adders.csv` records the five library constructions at each width. Comparisons use the same circuit within each row.
 - `mapping.csv` and `ice.csv` give the device estimates by design and seed. The iCE40 count combines logic and registers. `pipeline.csv` gives the number of checked functions in each clocked netlist. Each record in the two device files identifies one routing run.
+- lifetime.csv gives the independently shortest maximum wait, the two optima under storage and total-wait constraints, and the time vectors. wait_curve.csv gives the least total wait and a verified bound at every integer cap for the eight patterns with conflicting objectives.
+- direct.csv and direct_checks.csv cover the feedthrough optimization and exhaustive four-vertex checks. released.csv reports 216 release-constrained schedules, four baselines and their storage values.
+- final_device.csv records the latest and total-wait-optimal schedules. For the 12 changed schedules, lifetime_device.csv supplies the final registered rows. balanced_device.csv contains the basis search with a fan-in penalty.
+- direct_device.csv contains the latest and optimized feedthrough placements. fixed_device.csv adds the 14 cases where the final registered times differ from those in direct_device.csv. tapped_device.csv implements direct reads on the original accumulator updates. The summary merges only matching schedules and checks three seeds per design. The nine implementations on all 74 patterns yield 1,998 routes.

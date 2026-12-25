@@ -14,7 +14,7 @@ from patterns import eligible
 
 
 class Residence:
-    def __init__(self, p, neighbors):
+    def __init__(self, p, neighbors, *, cap=None):
         self.p = p
         count = len(neighbors)
         self.terms = [
@@ -47,6 +47,15 @@ class Residence:
             np.tile([1.0, -1.0], size),
         )
         self.cuts = []
+        self.wait_limits = []
+        if cap is not None:
+            for i in range(count):
+                if i < p.n:
+                    self.wait_limits.append(([i, p.n + i], [1, -1], cap))
+                else:
+                    self.wait_limits.append(([p.n + i], [-1], cap - p.depth))
+            for ids, values, rhs in self.wait_limits:
+                self.model.addRow(-np.inf, rhs, len(ids), ids, values)
 
     def value(self, x):
         starts = sum(
@@ -64,7 +73,8 @@ class Residence:
         )
         self.cuts.append((g, rhs))
 
-    def bound(self, duals, *, objective=None):
+    def bound(self, duals, *, objective=None, extra=()):
+        extra = self.wait_limits + list(extra)
         den = 10**8
         weights = [max(0, round(-v * den)) for v in duals]
         offset, costs = (self.constant, self.coef) if objective is None else objective
@@ -76,7 +86,15 @@ class Residence:
             c[j] -= w
             if idx < len(self.p.edges):
                 b += w
-        for w, (g, rhs) in zip(weights[len(self.edges) :], self.cuts, strict=True):
+        start = len(self.edges)
+        for w, (indices, values, rhs) in zip(
+            weights[start : start + len(extra)], extra, strict=True
+        ):
+            if w:
+                b -= w * int(rhs)
+                for i, value in zip(indices, values, strict=True):
+                    c[i] += w * int(value)
+        for w, (g, rhs) in zip(weights[start + len(extra) :], self.cuts, strict=True):
             if w:
                 b -= w * rhs
                 for i in np.flatnonzero(g).tolist():

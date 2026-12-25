@@ -9,3 +9,7 @@ requests==2.34.2
 yowasp-yosys==0.71.0.0.post1285
 yowasp-nextpnr-ecp5==0.11.1.0.post826
 yowasp-nextpnr-ice40==0.11.1.0.post826
+networkx==3.6.1
+tabulate==0.10.0
+pyzx==0.10.4
+metis==0.2a5; sys_platform == "win32"

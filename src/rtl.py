@@ -49,7 +49,48 @@ def assignments(t, style):
         yield f"y[{j}]", terms
 
 
-def emit(t, style):
+def xor_tree(terms):
+    """Bound expression depth for large fan-ins during technology mapping."""
+    if len(terms) == 1:
+        return terms[0]
+    k = len(terms) // 2
+    return f"({xor_tree(terms[:k])} ^ {xor_tree(terms[k:])})"
+
+
+def feedthrough_assignments(trace, style):
+    from feedthrough import history
+
+    past, ports, current = history(trace)
+    decoded = [[] for _ in trace.rows]
+    for name, terms in assignments(past, style):
+        if name.startswith("q"):
+            yield name, terms
+        else:
+            decoded[ports[int(name[2:-1])]] = terms
+    for j, mask in enumerate(current):
+        yield f"y[{j}]", decoded[j] + [f"x[{i}]" for i in positions(mask)]
+
+
+def tapped_assignments(trace, style):
+    """Read accumulator updates before clocking them. Drop the last register."""
+    entries = list(assignments(trace, style))
+    carried = {
+        term
+        for name, terms in entries
+        if name.startswith("q")
+        for term in terms
+        if term.startswith("q")
+    }
+    for name, terms in entries:
+        if name.startswith("q"):
+            yield "next_" + name, terms
+            if name in carried:
+                yield name, ["next_" + name]
+        else:
+            yield name, ["next_" + term for term in terms]
+
+
+def emit(t, style, *, tree=False, direct=False):
     n = len(t.inputs)
     m = len(t.rows)
     rtl = [
@@ -59,11 +100,19 @@ def emit(t, style):
     ]
     masks = {}
     count = 0
-    for name, terms in assignments(t, style):
+    generator = feedthrough_assignments if direct else assignments
+    if style == "tapped":
+        assert direct
+        generator, style = tapped_assignments, "sparse"
+    for name, terms in generator(t, style):
         if name.startswith("q"):
             rtl.append(f"reg {name};")
             count += 1
-        rtl.append("always @(posedge clk) " + name + " <= " + " ^ ".join(terms) + ";")
+        expr = xor_tree(terms) if tree else " ^ ".join(terms)
+        if name.startswith("next_"):
+            rtl.append(f"wire {name} = {expr};")
+        else:
+            rtl.append(f"always @(posedge clk) {name} <= {expr};")
         # Independent symbolic propagation through the emitted register list.
         value = 0
         for wire in terms:

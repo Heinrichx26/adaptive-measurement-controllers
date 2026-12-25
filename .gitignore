@@ -1,4 +1,5 @@
 /article/
+/src/vendor/
 __pycache__/
 *.pyc
 .ruff_cache/
@@ -7,6 +8,7 @@ __pycache__/
 /data/qasm/*
 !/data/qasm/manifest.csv
 !/data/patterns/
+!/data/compiled/
 /results/*
 !/results/certified/
 !/results/residence/
@@ -21,3 +23,14 @@ __pycache__/
 !/results/pipeline.csv
 !/results/upstream.csv
 !/results/tradeoffs.csv
+!/results/final_device.csv
+!/results/direct.csv
+!/results/direct_checks.csv
+!/results/direct_device.csv
+!/results/lifetime.csv
+!/results/wait_curve.csv
+!/results/lifetime_device.csv
+!/results/balanced_device.csv
+!/results/fixed_device.csv
+!/results/tapped_device.csv
+!/results/released.csv

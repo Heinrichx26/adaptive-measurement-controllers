@@ -30,13 +30,48 @@ PLANS = [
 
 def run(cmd, work):
     proc = subprocess.run(
-        cmd, cwd=work, capture_output=True, text=True, errors="replace", timeout=210
+        cmd, cwd=work, capture_output=True, text=True, errors="replace", timeout=1200
     )
     if proc.returncode:
         raise RuntimeError((proc.stdout + proc.stderr)[-1200:])
 
 
-def route(task):
+def placement(key, plan, trial=False):
+    info, t = read(CACHE / (key + ".json"))
+    p = Program(info, t)
+    if plan in ("lifetime", "direct_fixed"):
+        with (ROOT / "results/lifetime.csv").open() as f:
+            saved = next(r for r in csv.DictReader(f) if r["key"] == key)
+        times = np.array(json.loads(saved["both_times"]))
+        expected = int(saved["bits"])
+        if plan == "direct_fixed":
+            from feedthrough import Feedthrough
+
+            expected = Feedthrough(info, t).cost(times)
+    elif plan in ("direct", "direct_late"):
+        with (ROOT / "results/direct.csv").open() as f:
+            saved = next(r for r in csv.DictReader(f) if r["key"] == key)
+        times = (
+            p.late if plan == "direct_late" else np.array(json.loads(saved["times"]))
+        )
+        expected = int(saved["late" if plan == "direct_late" else "direct"])
+    elif plan == "refined":
+        saved = json.loads((ROOT / "results/residence" / (key + ".json")).read_text())
+        assert saved["lower"] == saved["optimized"]
+        times = np.array(saved["times"])
+        expected = saved["bits"]
+    else:
+        path = ROOT / "results/certified" / (key + ".json")
+        if trial and not path.exists():
+            path = ROOT / "results/trial" / (key + ".json")
+        saved = json.loads(path.read_text())
+        times = np.array(saved["times"][plan])
+        expected = next(r["bits"] for r in saved["records"] if r["schedule"] == plan)
+    p.feasible(times)
+    return p.trace(times), expected
+
+
+def route(task, *, tree=False):
     key, plan, style, seeds, trial, ice = task
     device = "ice40" if ice else "ecp5"
     dest = (
@@ -44,22 +79,17 @@ def route(task):
         / "results"
         / (device + "_trial" if trial else ("ice40" if ice else "synthesis"))
     )
-    dest.mkdir(exist_ok=True)
+    if tree:
+        dest = dest / "tree"
+    dest.mkdir(parents=True, exist_ok=True)
     stem = key + "_" + plan + "_" + style
     record = dest / (stem + ".json")
     if record.exists() and not trial:
         return json.loads(record.read_text())
-    info, t = read(CACHE / (key + ".json"))
-    path = ROOT / "results" / "certified" / (key + ".json")
-    if trial and not path.exists():
-        path = ROOT / "results" / "trial" / (key + ".json")
-    saved = json.loads(path.read_text())
-    tr = Program(info, t).trace(np.array(saved["times"][plan]))
-    verilog, bits = emit(tr, style)
-    if style in ("sparse", "balanced", "back"):
-        assert bits == next(
-            r["bits"] for r in saved["records"] if r["schedule"] == plan
-        )
+    tr, expected = placement(key, plan, trial)
+    verilog, bits = emit(tr, style, tree=tree, direct=plan.startswith("direct"))
+    if style in ("sparse", "balanced", "back", "tapped"):
+        assert bits == expected
     rows = []
     with tempfile.TemporaryDirectory(prefix="pipeline_") as scratch:
         work = Path(scratch)
@@ -123,7 +153,8 @@ def route(task):
                     mhz=min(v["achieved"] for v in d["fmax"].values()),
                 )
             )
-    record.write_text(json.dumps(rows))
+    record.with_suffix(".tmp").write_text(json.dumps(rows))
+    record.with_suffix(".tmp").replace(record)
     return rows
 
 

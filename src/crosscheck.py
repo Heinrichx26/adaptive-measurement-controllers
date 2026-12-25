@@ -28,7 +28,7 @@ def histories(t):
     return counts
 
 
-def instance(graph, terminal):
+def instance(graph, terminal, program=Program):
     depth = []
     ports = []
     index = 0
@@ -47,7 +47,7 @@ def instance(graph, terminal):
         [d for d, _, _ in ports],
         [sum(1 << order.index(v) for v in positions(r)) for _, r, _ in ports],
     )
-    return Program(info, t)
+    return program(info, t)
 
 
 def test(p):

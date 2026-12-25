@@ -7,7 +7,7 @@ from linear import Trace, positions, transpose
 
 
 class Program:
-    def __init__(self, info, trace):
+    def __init__(self, info, trace, *, windows=None):
         index = {vertex: j for j, (_, vertex) in enumerate(info["inputs"])}
         n = len(index)
         self.n = n
@@ -26,6 +26,10 @@ class Program:
             self.pred[v].update(positions(trace.rows[j]))
         self.early = np.zeros(n, dtype=int)
         self.late = np.full(n, self.depth - 1, dtype=int)
+        if windows is not None:
+            release, deadline = windows
+            self.early = np.maximum(self.early, release)
+            self.late = np.minimum(self.late, deadline)
         for v in range(n):
             for u in self.pred[v]:
                 assert u < v
@@ -34,6 +38,7 @@ class Program:
         for v in reversed(range(n)):
             for u in self.pred[v]:
                 self.late[u] = min(self.late[u], self.late[v] - 1)
+        assert np.all(self.early <= self.late)
         self.edges = sorted(
             (u, v)
             for v in range(n)
@@ -42,7 +47,7 @@ class Program:
         )
 
         self.sources = {
-            u: [] for u in range(n) if not self.pred[u] and self.late[u] > 0
+            u: [] for u in range(n) if not self.pred[u] and self.late[u] > self.early[u]
         }
         for u, v in self.edges:
             if u in self.sources:
@@ -71,8 +76,8 @@ class Program:
             rows.append(sum(1 << ids[i] for i in positions(self.rows[j])))
         return Trace([int(times[k]) for k in order], [t for t, _ in outputs], rows)
 
-    def gradient(self, times, reverse=False):
-        # Add the observed column and contract the ports already consumed.
+    @staticmethod
+    def increments(times, columns, consumed, reverse):
         basis = {}
 
         def insert(x):
@@ -84,19 +89,26 @@ class Program:
                 x ^= basis[k]
             return 0
 
-        weights = np.zeros(self.n, dtype=int)
+        weights = np.zeros(len(times), dtype=int)
         order = np.argsort(-times if reverse else times, kind="stable")
         if reverse:
             order = order[::-1]
         for i in order.tolist():
-            change = insert(self.columns[i])
-            for unit in self.consumed[i]:
+            change = insert(columns[i])
+            for unit in consumed[i]:
                 change += insert(unit) - 1
             weights[i] = change
         return weights
 
+    def gradient(self, times, reverse=False):
+        return self.increments(times, self.columns, self.consumed, reverse)
+
+    def support(self, times, reverse):
+        return self.gradient(times, reverse), 0
+
     def cost(self, times):
-        return int(self.gradient(times) @ (self.depth - times))
+        weights, offset = self.support(times, False)
+        return int(weights @ (self.depth - times)) + offset
 
     def model(self, lower=None, upper=None):
         h = highspy.Highs()
@@ -162,8 +174,7 @@ class Program:
 
         def separate(times, flip, project=True):
             lifted, active_sources = self.postpone(times, latest)
-            weights = self.gradient(lifted, flip)
-            offset = 0
+            weights, offset = self.support(lifted, flip)
             for u in self.sources if project else []:
                 a = int(weights[u])
                 assert a >= 0
