@@ -1,0 +1,295 @@
+"""Build publication graphics directly from the archived results."""
+
+import json
+from pathlib import Path
+
+import matplotlib as mpl
+
+mpl.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+D = ROOT / "results"
+OUT = ROOT / "article/figures"
+mpl.rcParams.update(
+    {
+        "font.family": "DejaVu Sans",
+        "font.size": 7.6,
+        "axes.labelsize": 8.2,
+        "legend.fontsize": 7.1,
+        "axes.spines.right": False,
+        "axes.spines.top": False,
+        "axes.linewidth": 0.6,
+        "axes.edgecolor": "#394652",
+        "xtick.major.width": 0.6,
+        "ytick.major.width": 0.6,
+        "xtick.major.size": 3,
+        "ytick.major.size": 3,
+        "xtick.color": "#2d3d4c",
+        "ytick.color": "#2d3d4c",
+        "axes.labelcolor": "#1c2e39",
+        "pdf.fonttype": 42,
+        "svg.fonttype": "none",
+        "legend.frameon": False,
+        "axes.axisbelow": True,
+    }
+)
+navy, teal, orange, grey, purple = "#234e7b", "#00796c", "#c25921", "#738395", "#73508b"
+
+
+def save(fig, stem):
+    for ext in ["pdf", "svg"]:
+        fig.savefig(OUT / (stem + "." + ext), bbox_inches="tight", pad_inches=0.035)
+    plt.close(fig)
+
+
+def grid(ax):
+    ax.grid(axis="y", lw=0.46, color="#d7dfe4")
+
+
+def profile():
+    from linear import ranks, read
+    from retime import Program
+
+    key = "qft_n18_push.json"
+    p = Program(*read(ROOT / "data" / "patterns" / key))
+    data = json.loads((D / "certified" / key).read_text())
+    fig, ax = plt.subplots(figsize=(3.32, 1.84))
+    grid(ax)
+    for plan, label, color, marker in [
+        ("early", "Earliest", grey, "s"),
+        ("late", "Latest", orange, "^"),
+        ("joint", "Joint", teal, "o"),
+    ]:
+        widths = ranks(p.trace(np.array(data["times"][plan])))
+        assert sum(widths) == next(
+            r["bits"] for r in data["records"] if r["schedule"] == plan
+        )
+        ax.plot(
+            range(len(widths)),
+            widths,
+            marker=marker,
+            color=color,
+            label=label,
+            lw=1.25,
+            ms=3.1,
+        )
+    ax.set_xticks([0, 3, 6, 9, 12, 15, 17])
+    ax.set_ylim(-8, 505)
+    ax.set_ylabel("Register width (bits)")
+    ax.set_xlabel("Measurement round")
+    ax.legend(loc="upper right", handletextpad=0.45, handlelength=1.75)
+    save(fig, "profile")
+
+
+def schedules():
+    d = pd.read_csv(D / "certified.csv")
+    z = d[(d["mode"] == "push")].pivot(index="name", columns="schedule", values="bits")
+    z = z.loc[z.joint < z.late].copy()
+    z["gain"] = 100 * (1 - z.joint / z.late)
+    z = z.sort_values("gain")
+    fig, ax = plt.subplots(figsize=(3.28, 2.72))
+    idx = np.arange(len(z))
+    ax.hlines(idx, 0, z.gain, color="#78aaa5", lw=1.9)
+    ax.scatter(z.gain, idx, s=15, color=teal, zorder=4)
+    for i, w in enumerate(z.gain):
+        ax.text(w + 1.7, i, f"{w:.1f}", va="center", fontsize=6.6, color="#203c42")
+    labels = [
+        "Adder 10",
+        "Trotter 4",
+        "Adder 18",
+        "Network 16",
+        "Network 2",
+        "Network 8",
+        "Linear system 7",
+        "Multiply 15",
+        "Phase 5",
+        "Factor 15",
+        "Fourier 18",
+        "Fourier 4",
+        "Memory 20",
+        "Walk 2",
+        "Satisfiability 11",
+        "Satisfiability 7",
+        "Chemistry 4",
+        "Chemistry 6",
+    ]
+    keys = [
+        "adder_n10",
+        "basis_trotter_n4",
+        "bigadder_n18",
+        "dnn_n16",
+        "dnn_n2",
+        "dnn_n8",
+        "hhl_n7",
+        "multiplier_n15",
+        "pea_n5",
+        "qf21_n15",
+        "qft_n18",
+        "qft_n4",
+        "qram_n20",
+        "quantumwalks_n2",
+        "sat_n11",
+        "sat_n7",
+        "vqe_uccsd_n4",
+        "vqe_uccsd_n6",
+    ]
+    names = dict(zip(keys, labels, strict=True))
+    ax.set_yticks(idx, [names[k] for k in z.index], fontsize=6.7)
+    ax.set_xlim(0, 70)
+    ax.set_ylim(-0.7, len(z) - 0.25)
+    ax.set_xlabel("Storage saved over latest placement (%)")
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="x", lw=0.45, color="#d7dfe4")
+    ax.set_xticks([0, 15, 30, 45, 60])
+    save(fig, "benefit")
+    fig, ax = plt.subplots(figsize=(3.28, 1.95))
+    grid(ax)
+    for mode, mark, col, fill, label in [
+        ("push", "o", navy, navy, "Retained"),
+        ("remove", "s", orange, "none", "Eliminated"),
+    ]:
+        r = d[(d["mode"] == mode) & (d.schedule == "joint")]
+        ax.scatter(
+            r.bits,
+            100 * (1 - r.bits / r.shared_bits),
+            s=17,
+            marker=mark,
+            facecolor=fill,
+            edgecolor=col,
+            linewidth=0.8,
+            alpha=0.84,
+            label=label,
+        )
+    ax.set_xscale("log")
+    ax.set_xlim(1.4, 3100)
+    ax.set_ylabel("Storage saved (%)")
+    ax.set_xlabel("Minimum stored bits")
+    ax.set_ylim(-5, 108)
+    ax.legend(
+        ncol=2,
+        loc="upper left",
+        bbox_to_anchor=(-0.04, 1.19),
+        handletextpad=0.3,
+        columnspacing=1.3,
+    )
+    save(fig, "sharing")
+
+
+def arithmetic():
+    a = pd.read_csv(D / "adders.csv")
+    fig, ax = plt.subplots(figsize=(3.27, 2.02))
+    grid(ax)
+    for name, style, color, label in [
+        ("qft_d00", "o-", navy, "Fourier"),
+        ("ripple_r25", "s--", teal, "Sublinear"),
+        ("ripple_v95", "^-.", orange, "Vedral"),
+        ("ripple_c04", "D-", purple, "Cuccaro"),
+        ("modular_v17", "v:", grey, "Modular"),
+    ]:
+        r = a[a.method == name]
+        ax.plot(
+            r.width,
+            100 * (1 - r.bits / r.late),
+            style,
+            color=color,
+            ms=3,
+            lw=1.2,
+            label=label,
+        )
+    ax.set_xticks(range(2, 9))
+    ax.set_xlabel("Bits per operand")
+    ax.set_ylabel("Storage saved (%)")
+    ax.set_ylim(-3, 52)
+    ax.legend(
+        ncol=3,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        columnspacing=1,
+        handlelength=1.5,
+        handletextpad=0.4,
+    )
+    save(fig, "adders")
+
+
+def hardware():
+    fig, axes = plt.subplots(1, 2, figsize=(7.02, 2.16))
+    fig.subplots_adjust(wspace=0.31)
+    for ax, file, device, metric in zip(
+        axes,
+        ["mapping", "ice"],
+        ["(a) ECP5", "(b) iCE40"],
+        ["Combinational cells saved (%)", "Logic cells saved (%)"],
+    ):
+        t = pd.read_csv(D / (file + ".csv"))
+        t = t[t.plan == "joint"]
+        r = t.groupby(["key", "style"])[["mhz", "logic"]].median().unstack()
+        u = 100 * (1 - r.logic["sparse"] / r.logic.shared)
+        v = 100 * (r.mhz["sparse"] / r.mhz.shared - 1)
+        ax.axhline(0, c="#8a9aa5", lw=0.75)
+        ax.axvline(0, c="#8a9aa5", lw=0.75)
+        for mode, mark, col, face, label in [
+            ("push", "o", navy, navy, "Retained"),
+            ("remove", "s", orange, "none", "Eliminated"),
+        ]:
+            m = u.index.str.endswith(mode)
+            ax.scatter(
+                u[m],
+                v[m],
+                s=21,
+                marker=mark,
+                edgecolor=col,
+                facecolor=face,
+                linewidth=0.95,
+                label=label,
+                alpha=0.88,
+            )
+        ax.set_ylim(-52, 68)
+        ax.set_yticks([-40, -20, 0, 20, 40, 60])
+        ax.set_xlim((-21, 72) if file == "mapping" else (-3, 34))
+        ax.set_xlabel(metric)
+        ax.set_title(device, loc="left", fontsize=8.2, fontweight="bold")
+        grid(ax)
+    axes[0].set_ylabel("Clock estimate change (%)")
+    axes[1].legend(loc="upper right", handletextpad=0.3)
+    save(fig, "routing")
+
+
+def deadlines():
+    r = pd.read_csv(D / "mapping.csv")
+    d = r.groupby(["key", "plan", "style"]).mhz.median().unstack([1, 2])
+    fig, ax = plt.subplots(figsize=(3.28, 1.83))
+    grid(ax)
+    for pair, label, ls, col in [
+        (("raw", "raw"), "Outcomes", ":", grey),
+        (("joint", "shared"), "Prefixes", "--", orange),
+        (("joint", "sparse"), "Sparse", "-", teal),
+    ]:
+        x = np.sort(d[pair])
+        ax.step(
+            np.r_[100, x, 460],
+            np.r_[len(x), np.arange(len(x) - 1, -1, -1), 0],
+            where="post",
+            ls=ls,
+            color=col,
+            lw=1.38,
+            label=label,
+        )
+    ax.set_xticks([100, 175, 250, 325, 400])
+    ax.set_yticks([0, 10, 20, 30])
+    ax.set_xlim(100, 460)
+    ax.set_ylabel("Designs meeting target")
+    ax.set_xlabel("Target clock frequency (MHz)")
+    ax.legend(loc="upper right", handlelength=1.6)
+    save(fig, "timing")
+
+
+if __name__ == "__main__":
+    OUT.mkdir(exist_ok=True, parents=True)
+    profile()
+    schedules()
+    arithmetic()
+    hardware()
+    deadlines()

@@ -1,0 +1,1 @@
+{"bits": 4, "initial": 2, "latest": 2, "free": 2, "free_bits": 4, "optimized": 2, "lower": 2, "passes": 1, "times": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "name": "grover_n2", "mode": "push"}

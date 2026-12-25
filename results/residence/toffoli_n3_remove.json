@@ -1,0 +1,1 @@
+{"bits": 5, "initial": 4, "latest": 4, "free": 4, "free_bits": 5, "optimized": 4, "lower": 4, "passes": 1, "times": [1, 1, 0, 1, 1, 1, 1, 1, 1, 1], "name": "toffoli_n3", "mode": "remove"}

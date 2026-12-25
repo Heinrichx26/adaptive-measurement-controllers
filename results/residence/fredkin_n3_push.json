@@ -1,0 +1,1 @@
+{"bits": 16, "initial": 19, "latest": 19, "free": 12, "free_bits": 18, "optimized": 18, "lower": 18, "passes": 5, "times": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "name": "fredkin_n3", "mode": "push"}

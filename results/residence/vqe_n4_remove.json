@@ -1,0 +1,1 @@
+{"bits": 68, "initial": 66, "latest": 66, "free": 66, "free_bits": 68, "optimized": 66, "lower": 66, "passes": 1, "times": [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8], "name": "vqe_n4", "mode": "remove"}

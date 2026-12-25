@@ -1,0 +1,1 @@
+{"bits": 13, "initial": 11, "latest": 11, "free": 11, "free_bits": 13, "optimized": 11, "lower": 11, "passes": 1, "times": [0, 0, 0, 1, 1, 1, 2, 2, 2], "name": "qaoa_n3", "mode": "remove"}

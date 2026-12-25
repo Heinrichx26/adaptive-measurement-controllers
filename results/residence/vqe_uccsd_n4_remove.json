@@ -1,0 +1,1 @@
+{"bits": 44, "initial": 78, "latest": 78, "free": 59, "free_bits": 45, "optimized": 62, "lower": 62, "passes": 3, "times": [0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 2, 3, 4, 4, 4, 5, 5, 6, 6], "name": "vqe_uccsd_n4", "mode": "remove"}

@@ -1,0 +1,1 @@
+{"bits": 26, "initial": 31, "latest": 31, "free": 30, "free_bits": 26, "optimized": 30, "lower": 30, "passes": 1, "times": [0, 0, 1, 1, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6], "name": "quantumwalks_n2", "mode": "remove"}

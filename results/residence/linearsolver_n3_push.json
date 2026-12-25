@@ -1,0 +1,1 @@
+{"bits": 12, "initial": 12, "latest": 12, "free": 7, "free_bits": 13, "optimized": 8, "lower": 8, "passes": 4, "times": [0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1], "name": "linearsolver_n3", "mode": "push"}

@@ -1,0 +1,1 @@
+{"bits": 13, "initial": 17, "latest": 17, "free": 10, "free_bits": 16, "optimized": 17, "lower": 17, "passes": 3, "times": [1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "name": "toffoli_n3", "mode": "push"}

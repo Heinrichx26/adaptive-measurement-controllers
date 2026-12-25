@@ -1,0 +1,1 @@
+{"inputs":[[0,0],[0,1]],"outputs":[[0,[1]],[0,[0]]],"ports":[[14,"X"],[16,"X"]],"name":"grover_n2","mode":"remove","width":2,"gates":10}

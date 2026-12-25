@@ -1,0 +1,11 @@
+numpy==2.4.6
+pandas==2.3.3
+matplotlib==3.10.9
+highspy==1.15.1
+graphix==0.4.1
+qiskit==2.4.2
+mbqc-scheduling==0.1.0
+requests==2.34.2
+yowasp-yosys==0.71.0.0.post1285
+yowasp-nextpnr-ecp5==0.11.1.0.post826
+yowasp-nextpnr-ice40==0.11.1.0.post826

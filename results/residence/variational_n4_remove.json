@@ -1,0 +1,1 @@
+{"bits": 28, "initial": 36, "latest": 36, "free": 36, "free_bits": 29, "optimized": 36, "lower": 36, "passes": 1, "times": [1, 0, 0, 1, 1, 0, 1, 1, 2, 2, 2, 2, 4, 3, 4, 3, 4, 4], "name": "variational_n4", "mode": "remove"}
