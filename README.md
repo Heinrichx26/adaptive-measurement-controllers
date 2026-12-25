@@ -1,6 +1,6 @@
 # Scheduling Adaptive Quantum Measurements for Minimum Classical Controller Storage
 
-This repository contains the schedule optimizer, circuit generators and numerical results for spatial measurement controllers. The storage objective sums the widths of internal register banks. Under registered reads we minimize the total qubit waiting time and then the longest individual wait at minimum storage. A shortest path through candidate bases minimizes the cost of updates and reads within those choices. Direct feedthrough lets the read logic use current outcomes. Device results come from synthesis, placement, routing and static timing analysis.
+This repository contains schedules, circuit generators and experimental results for classical feedback in measurement-based quantum computing. Independent computations start every I clocks, and each takes D rounds. A full pipeline (I = 1) pays the sum of register widths. For shared storage the largest sum of simultaneous widths determines capacity. The compiler optimizes full pipelines exactly and uses phase-specific bounds, threshold rounding and branching for shared banks. A lower bound above the capacity of a faster feasible schedule certifies that reducing the launch rate increases the minimum storage. A shortest path selects the register contents at each stage. Hardware results use logic simulation, synthesis, placement, routing and static timing analysis.
 
 ## Inspect the recorded experiments
 
@@ -62,6 +62,30 @@ python src/compiler_traces.py
 python src/released.py --jobs 3
 ~~~
 
+## Register reuse and the photonic controller
+
+The following commands use the published schedules and typed compiler traces. Use an activated environment with the dependencies above. The small runs verify direct enumeration, the phase bounds and circuit generation. Full runs regenerate the schedule and device tables. The two largest serial prefix circuits can take several minutes per routing seed. Reduce the job count to limit CPU and memory usage.
+
+~~~sh
+python src/check_reuse.py --smoke
+python src/cadence.py --smoke --jobs 2
+python src/reuse.py --smoke --jobs 2
+python src/phase_bound.py --smoke --jobs 2
+python src/phase_search.py --smoke --jobs 2
+python src/intervals.py --smoke --jobs 2
+python src/folded.py --smoke --jobs 2
+python src/folded.py --variant onehot --smoke --jobs 2
+~~~
+
+The independent hardware check uses the [photonic controller of Scott and Balram](https://doi.org/10.1109/TQE.2022.3175587). In a fresh copy, put Git, GHDL 6.1.0 and the GNU C++ compiler (tested with 13.2, C++20) on the path. Run the following from the repository root. The clone supplies the six qubit logic entities, two memory images and original C++ program generator. The replay also uses the instruction and response sequence in Table 4 of that paper. The hardware testbench drives the measurement and correction edges. The single-clock area and timing comparisons use separate Verilog implementations specialized to each fixed program. The third-party checkout stays under the ignored literature directory.
+
+~~~sh
+git clone https://gitlab.com/johnrscott/mbqc-fpga.git data/literature/scott_mbqc
+git -C data/literature/scott_mbqc checkout --detach fde787d174df325718752c313dfc19722034f912
+python src/photonic.py --smoke
+python src/frame_device.py --feedback --smoke
+~~~
+
 ## Full experiments
 
 A fresh run uses `src`, `data/qasm/manifest.csv`, `data/compiled` and the dependency list. The programs reuse the compiled patterns in `data/patterns` and cached computations in `results/certified`, `results/residence`, `results/lifetime`, `results/synthesis` and `results/ice40`. For a fresh run from the published tree, start with an empty `results` directory and regenerate `data/patterns`. Keep the archived outputs in a separate copy for comparison.
@@ -95,6 +119,21 @@ python src/check_bases.py
 python src/full_device.py --path --jobs 3
 python src/full_device.py --external --jobs 3
 python src/mapping_time.py --jobs 4
+python src/cadence.py --jobs 3
+python src/reuse.py --jobs 3
+python src/phase_bound.py --jobs 3
+python src/phase_search.py --jobs 3
+python src/intervals.py --jobs 3
+python src/check_reuse.py
+python src/folded.py --jobs 3
+python src/folded.py --variant narrow --jobs 3
+python src/folded.py --variant onehot --jobs 3
+python src/folded.py --variant confirm --jobs 3
+python src/photonic.py
+python src/frame_device.py
+python src/frame_device.py --planes
+python src/frame_device.py --feedback
+python src/frame_device.py --advance
 python src/summary.py
 python src/plot.py
 python src/tables.py
@@ -117,3 +156,8 @@ python src/tables.py
 - basis_costs.csv gives the operation counts for each implementation, the best of seven fixed constructions and the shortest path through the stage bases. Each edge prices the update from the previous basis and all reads at that stage. The check enumerates all distinct ordered basis sequences when there are at most 4,096 possibilities.
 - path_device.csv gives the 222 shortest-path routes on the full ECP5 set at 100 MHz. Together with the nine initial variants and the two basis controls, this gives 12 designs per pattern. external_device.csv adds 126 routes for the greedy and shortest-path circuits on the 21 iCE40 patterns at the first storage optimum.
 - mapping_time.csv records a separate run for each of the five minimum-width circuits on every final schedule. Each worker generates and maps the five circuits in a reproducibly shuffled order, bypassing saved mapping results. The target is 100 MHz with routing seed 17. The script checks the counts and frequency against the corresponding original run. The summary compares the aggregate elapsed time of generating and mapping the shortest-path circuit with the mapping time alone for four alternatives. Timings depend on the machine and the number of workers.
+- `cadence.csv` records all 6,880 fixed-schedule interval cases. `reuse.csv` records the initial alternatives, layered graph and bound at intervals 1, 2, 4 and D (capped at D, duplicates counted once). `phase_bounds.csv` contains the threshold schedule and lower bound for each of the 1,088 problems. The graph and phase programs use identical inputs. `reuse_checks.csv` lists enumerated optima and phase bounds on the small graphs.
+- `phase_search.csv` gives an additional search on every open gap. Each child fixes a completion indicator. The search shares valid inequalities across nodes, converts solver multipliers to integer weights and evaluates each bound over the current box. Every new schedule is independently evaluated. Each case gets up to 256 separation passes, with 4,000 simplex iterations per solve and one retry from a fresh basis. If the retry stalls, the search returns the last verified bounds. Hardware comparisons use the schedules in `phase_bounds.csv`.
+- `intervals.csv` tests all adjacent initiation intervals using the original four alternatives, the pipeline schedule and schedules from `phase_bounds.csv`. The zero-based candidate column indexes these schedules in that order. A forced increase means the new lower bound exceeds the preceding feasible capacity.
+- `folded_device.csv` compares equal prefixes and the shortest path at identical schedules for I = 2 and I = D. Phase-controlled register banks use time-multiplexed ports. The 39-round and 21-round serial pairs with the largest prefix logic costs use common XOR-pair factoring on both circuits. The `folded_narrow.csv` and `folded_onehot.csv` variants respectively restrict the lookup table size and change the phase encoding on these two path circuits. `folded_confirm.csv` evaluates the selected mappings with three new routing seeds.
+- `photonic.csv` reports two observation conventions per program using the same simulation runs. Count checked bits once per program. The four `frame_*.csv` tables compare instruction selection, input masks, single-cycle feedback and control decoded one cycle early. The bits column describes the source architecture before synthesis. The ff and logic columns count mapped resources including the register shell. The affine checks cover the timed outputs of each variant once before the three routes.

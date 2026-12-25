@@ -440,6 +440,74 @@ def tradeoffs():
     save(fig, "tradeoffs")
 
 
+def reuse():
+    saved = pd.read_csv(D / "cadence.csv")
+    example = saved[saved.key == "basis_trotter_n4_push"].sort_values("interval")
+    bounds = pd.read_csv(D / "intervals.csv")
+    bounds = bounds[bounds.key == "basis_trotter_n4_push"].sort_values("interval")
+    assert example.interval.tolist() == bounds.interval.tolist()
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=(6.85, 2.05), gridspec_kw={"width_ratios": [1.25, 1]}
+    )
+    fig.subplots_adjust(wspace=0.34)
+    grid(left)
+    x = example.interval
+    y = example.final
+    lower = bounds.lower.to_numpy()
+    upper = bounds.selected.to_numpy()
+    left.plot(x, y, lw=1.1, ls="--", color=navy, label="Fixed schedule")
+    left.fill_between(x, lower, upper, alpha=0.26, color=teal)
+    left.plot(x, upper, lw=1.1, color=teal, label="Rescheduled")
+    left.plot(x, lower, lw=0.85, ls=":", color=teal, label="Lower bound")
+    bumps = bounds.forced.to_numpy()
+    left.scatter(
+        x[bumps], upper[bumps], s=14, color=orange, label="Unavoidable rise", zorder=5
+    )
+    left.set_xticks([1, 4, 8, 12, 16, 20, 24, 27])
+    left.set_ylim(0, 520)
+    left.set_xlabel("Clocks between starts")
+    left.set_ylabel("Shared capacity (bits)")
+    left.annotate(
+        "164 to 186",
+        xy=(4, 186),
+        xytext=(7.2, 268),
+        fontsize=7.3,
+        color=orange,
+        arrowprops=dict(arrowstyle="-", color=orange, lw=0.8),
+    )
+    left.legend(loc="upper right", handlelength=1.9, borderaxespad=0.18)
+    left.set_title("(a) Four-qubit Trotter circuit", loc="left", fontsize=8.5)
+    sub = pd.read_csv(D / "reuse.csv")
+    sub = sub[(sub.family == "windows") & (sub.interval == sub.depth)].copy()
+    final = pd.read_csv(D / "phase_bounds.csv")
+    final = final[(final.family == "windows") & (final.interval == final.depth)]
+    sub = sub.merge(
+        final[["key", "selected"]], on="key", suffixes=("_graph", ""), validate="1:1"
+    )
+    grid(right)
+    for col, label, color in [
+        ("final", "Pipeline schedule", navy),
+        ("selected_graph", "Layered graph", orange),
+        ("selected", "With phase bounds", teal),
+    ]:
+        gap = (sub[col] - sub.baseline).sort_values().to_numpy()
+        right.step(
+            np.arange(1, len(gap) + 1),
+            gap,
+            where="mid",
+            color=color,
+            lw=1.4,
+            label=label,
+        )
+    right.axhline(0, color=grey, ls="--", lw=0.8, zorder=0)
+    right.set_xlabel("Configuration rank within each curve")
+    right.set_ylabel("Extra bits over best baseline")
+    right.set_xticks([1, 50, 100, 150, 216])
+    right.set_title("(b) One bank per photonic controller", loc="left", fontsize=8.5)
+    right.legend(loc="lower right", handlelength=1.8)
+    save(fig, "reuse")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True, parents=True)
     profile()
@@ -451,3 +519,4 @@ if __name__ == "__main__":
     tradeoffs()
     wait_curve()
     release_windows()
+    reuse()

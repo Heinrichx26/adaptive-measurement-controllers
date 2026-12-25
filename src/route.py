@@ -98,11 +98,12 @@ def route(task, *, tree=False, target_mhz=100):
     return rows
 
 
-def map_verilog(task, tr, verilog, bits, target_mhz):
+def map_verilog(task, tr, verilog, bits, target_mhz, *, narrow=False):
     """Run synthesis and routing on one design without consulting saved results."""
     key, plan, style, seeds, trial, ice = task
     device = "ice40" if ice else "ecp5"
     rows = []
+    mapping = " -nowidelut" if narrow else ""
     with tempfile.TemporaryDirectory(prefix="pipeline_") as scratch:
         work = Path(scratch)
         (work / "controller.v").write_text(verilog)
@@ -111,7 +112,7 @@ def map_verilog(task, tr, verilog, bits, target_mhz):
                 "yowasp-yosys",
                 "-q",
                 "-p",
-                f"read_verilog controller.v; synth_{device} -top top -json impl.json; check -assert",
+                f"read_verilog controller.v; synth_{device}{mapping} -top top -json impl.json; check -assert",
             ],
             work,
         )

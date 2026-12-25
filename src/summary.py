@@ -210,7 +210,171 @@ def released():
     return rows
 
 
+def phase_comparison():
+    key = ["family", "key", "depth", "interval"]
+    cad = pd.read_csv(RESULTS / "cadence.csv")
+    seeds = pd.read_csv(RESULTS / "reuse.csv")
+    final = pd.read_csv(RESULTS / "phase_bounds.csv")
+    assert not cad.duplicated(key).any()
+    assert len(cad) == cad.drop_duplicates(key[:3]).depth.sum()
+    data = seeds.merge(final, on=key, suffixes=("_graph", ""), validate="one_to_one")
+    assert len(data) == len(seeds) == len(final)
+    assert data.selected_graph.equals(data.graph)
+    assert (data.lower <= data.selected).all() and (data.selected <= data.graph).all()
+    assert (data.graph <= data.pool).all() and (data.pool <= data.baseline).all()
+    checks = pd.read_csv(RESULTS / "reuse_checks.csv")
+    cases = 0
+    schedules = 0
+    for row in checks.itertuples():
+        minima = json.loads(row.minima)
+        assert json.loads(row.bounds) == [[m, m] for m in minima]
+        cases += len(minima)
+        schedules += len(minima) * row.schedules
+    print("Enumerated", len(checks), cases, schedules)
+    print(
+        "Intervals, certified, improved",
+        len(data),
+        sum(data.selected == data.lower),
+        sum(data.selected < data.graph),
+    )
+    for family, subset in data.groupby("family"):
+        fixed = cad[cad.family == family].sort_values(key)
+        rises = fixed[fixed.groupby("key").final.diff() > 0]
+        print(
+            family,
+            "intervals, increases, inputs",
+            len(fixed),
+            len(rises),
+            rises.key.nunique(),
+        )
+        columns = ["baseline", "final", "pool", "graph", "selected", "lower"]
+        for period in (1, 2, 4, None):
+            sample = subset[subset.interval == subset.depth.clip(upper=period)]
+            assert len(sample) == subset.key.nunique()
+            print(
+                period or "serial",
+                sample[columns].sum().to_dict(),
+                "wins, optimal",
+                sum(sample.selected < sample.baseline),
+                sum(sample.selected == sample.lower),
+            )
+    serial = data[(data.family == "windows") & (data.depth == data.interval)]
+    upstream = released()
+    labels = [
+        "_".join(map(str, (r.compiler, r.family, r.width, r.seed, r.schedule)))
+        for r in upstream.itertuples()
+    ]
+    unique = serial.set_index("key").loc[
+        [label for label, keep in zip(labels, upstream["first"], strict=True) if keep]
+    ]
+    print(
+        "Distinct traces",
+        len(unique),
+        unique[columns].sum().to_dict(),
+        sum(unique.selected < unique.baseline),
+    )
+    intervals = pd.read_csv(RESULTS / "intervals.csv").sort_values(key)
+    assert len(intervals) == len(cad) and not intervals.duplicated(key).any()
+    assert (intervals.lower <= intervals.selected).all()
+    assert intervals.previous.equals(
+        intervals.groupby(["family", "key"]).selected.shift()
+    )
+    assert (intervals.forced == (intervals.lower > intervals.previous)).all()
+    for family, group in intervals.groupby("family"):
+        forced = group[group.forced]
+        print(
+            family,
+            "transitions, forced, inputs, exact",
+            group.previous.count(),
+            len(forced),
+            forced.key.nunique(),
+            sum(group.lower == group.selected),
+        )
+    search = pd.read_csv(RESULTS / "phase_search.csv")
+    gaps = data[data.lower < data.selected]
+    check = gaps.merge(search, on=key, suffixes=("_before", ""), validate="one_to_one")
+    assert len(check) == len(gaps) == len(search)
+    assert check.prior_lower.equals(check.lower_before) and check.prior.equals(
+        check.selected_before
+    )
+    assert (check.lower >= check.prior_lower).all() and (
+        check.selected <= check.prior
+    ).all()
+    assert (check.lower <= check.selected).all()
+    after = data.set_index(key).copy()
+    after.update(search.set_index(key)[["lower", "selected"]])
+    after = after.reset_index()
+    print(
+        "Search cases, improved, certified totals, remaining gap",
+        len(check),
+        sum(check.selected < check.prior),
+        sum(after.lower == after.selected),
+        sum(after.selected - after.lower),
+    )
+    for family, group in after.groupby("family"):
+        seq = group[group.interval == group.depth]
+        print(
+            family,
+            "serial after search, baseline, selected, lower, wins, certified",
+            seq.baseline.sum(),
+            seq.selected.sum(),
+            seq.lower.sum(),
+            sum(seq.selected < seq.baseline),
+            sum(seq.lower == seq.selected),
+        )
+        if family == "windows":
+            deduplicated = seq[seq.key.isin(unique.index)]
+            print(
+                "Distinct traces after search",
+                len(deduplicated),
+                deduplicated.selected.sum(),
+                sum(deduplicated.selected < deduplicated.baseline),
+            )
+
+
+def shared_hardware():
+    folded = pd.read_csv(RESULTS / "folded_device.csv")
+    group = folded.groupby(["key", "period", "style"], as_index=False)
+    assert (group.seed.nunique().seed == 3).all()
+    med = group.median(numeric_only=True)
+    assert len(folded) == 3 * len(med)
+    print("Folded designs and checked outputs", len(med), int(med.checked.sum()))
+    for period in (2, None):
+        subset = med[med.period == (period or med.depth)].copy()
+        subset["meets"] = subset.mhz >= 100
+        print(
+            period or "serial",
+            subset.groupby("style").agg(
+                {
+                    "bits": "sum",
+                    "ff": "sum",
+                    "logic": "sum",
+                    "mhz": "median",
+                    "meets": "sum",
+                }
+            ),
+        )
+    for variant in ("narrow", "onehot", "confirm"):
+        sample = pd.read_csv(RESULTS / f"folded_{variant}.csv")
+        assert len(sample) == 6 and sample.groupby("key").seed.nunique().eq(3).all()
+        print(variant, sample.groupby("key").mhz.agg(["min", "median", "max"]))
+    replay = pd.read_csv(RESULTS / "photonic.csv")
+    assert replay.groupby("program").profile.nunique().eq(1).all()
+    assert (replay.serial == 2 * replay.lanes).all()
+    print(
+        "Original logic bits checked",
+        replay.drop_duplicates("program").checked_bits.sum(),
+    )
+    for variant in ("device", "planes", "feedback", "advance"):
+        frame = pd.read_csv(RESULTS / f"frame_{variant}.csv")
+        circuits = frame.groupby(["key", "style"]).median(numeric_only=True)
+        assert circuits.groupby("style").checked.sum().eq(85980).all()
+        print(variant, circuits.loc["prog64", ["ff", "logic", "mhz"]])
+
+
 if __name__ == "__main__":
+    phase_comparison()
+    shared_hardware()
     designs = devices()
     medians = designs.groupby(["plan", "style", "key"]).median()
     print(
