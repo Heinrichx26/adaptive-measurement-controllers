@@ -2,6 +2,10 @@
 
 This repository contains schedules, circuit generators and experimental results for classical feedback in measurement-based quantum computing. Independent computations start every I clocks, and each takes D rounds. A full pipeline (I = 1) pays the sum of register widths. For shared storage the largest sum of simultaneous widths determines capacity. The compiler optimizes full pipelines exactly and uses phase-specific bounds, threshold rounding and branching for shared banks. A lower bound above the capacity of a faster feasible schedule certifies that reducing the launch rate increases the minimum storage. A shortest path selects the register contents at each stage. Hardware results use logic simulation, synthesis, placement, routing and static timing analysis.
 
+## License and data sources
+
+The [MIT license](LICENSE) covers the original software in `src/`. The [QASMBench inputs](https://github.com/pnnl/QASMBench), the [distributed photonic compiler](https://github.com/qfcwj/DC-MBQC) and the [photonic controller design](https://gitlab.com/johnrscott/mbqc-fpga) retain their respective terms. The input manifest and the commands below identify the revisions used in the study.
+
 ## Inspect the recorded experiments
 
 Use Python 3.11 in an activated virtual environment. Run commands at the repository root with Python assertions enabled. Generating the figures and numerical tables uses the stored schedules and output files.
